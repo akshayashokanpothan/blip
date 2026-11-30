@@ -1,6 +1,6 @@
 // Network-first with cache fallback, so Blip opens offline.
 // Bump CACHE when you change app files so old copies are dropped.
-const CACHE = 'blip-v86';
+const CACHE = 'blip-v87';
 const ASSETS = ['./', 'index.html', 'styles.css', 'app.js', 'manifest.webmanifest', 'icon.svg', 'assets/brand/brand-tokens.css', 'assets/logo/symbol-color.svg', 'icons/app-icon-192.png', 'icons/app-icon-512.png', 'icons/apple-touch-icon.png', 'icons/favicon-32.png', 'config.js', 'sync.js', 'avatars.js', 'headlines.js', 'reminders.js', 'whatsnew.js', 'summary.js'];
 
 self.addEventListener('install', (e) => {
@@ -23,14 +23,25 @@ self.addEventListener('fetch', (e) => {
   // Tour videos stream straight from the network; they're too big to cache.
   if (new URL(e.request.url).pathname.includes('/tour/')) return;
 
+  // Pages (any address with ?ref=, ?task=, a share or a shortcut) are all the same
+  // app page, so they're cached as one copy and that copy opens when the network fails.
+  // Without this, a link with a query string showed Chrome's ERR_FAILED page when offline.
+  const page = e.request.mode === 'navigate';
+  const key = page ? './' : e.request;
   e.respondWith(
     fetch(e.request)
       .then((res) => {
-        const copy = res.clone();
-        caches.open(CACHE).then((c) => c.put(e.request, copy));
+        if (res.ok) {
+          const copy = res.clone();
+          caches.open(CACHE).then((c) => c.put(key, copy));
+        }
         return res;
       })
-      .catch(() => caches.match(e.request))
+      .catch(async () =>
+        (await caches.match(key)) ||
+        (await caches.match(e.request, { ignoreSearch: true })) ||
+        (page && (await caches.match('index.html'))) ||
+        Response.error())
   );
 });
 
